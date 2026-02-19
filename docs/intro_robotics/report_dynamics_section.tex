@@ -1,0 +1,91 @@
+% Trajectory Control Section - Cornelius Gruss
+% For EK505 WIPERs Final Report
+
+\subsection{Trajectory Control}
+
+Operating on a vertical whiteboard introduces dynamics challenges not present in floor-based mobile robots. This section presents the trajectory tracking controller that converts planned cleaning paths into motor commands while compensating for gravitational and frictional disturbances.
+
+\subsubsection{Problem Setup}
+
+The WIPER robot is a differential drive platform with state $\mathbf{x} = [x, y, \psi, u_1, u_2]^T$, where $(x, y)$ is the center of mass position, $\psi$ is the heading angle, and $u_1$, $u_2$ are the forward and angular velocities. The control inputs are wheel torques $\tau_L$ and $\tau_R$. The wheels impose a nonholonomic constraint $\dot{x}\sin\psi - \dot{y}\cos\psi + m_1\dot{\psi} = 0$, where $m_1$ is the offset from the wheel axle to the center of mass. Additionally, magnetic adhesion combined with melamine foam contact creates significant Coulomb friction.
+
+\subsubsection{Dynamics Model}
+
+The equations of motion were derived using Lagrangian mechanics. The Lagrangian is $L = \frac{1}{2}m(u_1^2 + m_1^2 u_2^2) + \frac{1}{2}I u_2^2 - mgy$, and the constrained Euler-Lagrange equations yield:
+\begin{align}
+    m\dot{u}_1 &= \frac{\tau_L + \tau_R}{R} - c_d u_1 - \mu F_n \text{sgn}(u_1) - mm_1 u_2^2 - mg\sin\psi \label{eq:dynamics_u1} \\
+    J\dot{u}_2 &= \frac{(\tau_R - \tau_L)L}{2R} + mm_1 u_1 u_2 + mgm_1\cos\psi \label{eq:dynamics_u2}
+\end{align}
+where $m$ is mass, $R$ is wheel radius, $L$ is track width, $J = mm_1^2 + I$ is effective rotational inertia, $c_d$ is viscous damping, $\mu$ is the Coulomb friction coefficient, and $F_n$ is the normal force from magnetic adhesion. The terms $mg\sin\psi$ and $mgm_1\cos\psi$ represent orientation-dependent gravitational forcing unique to vertical operation.
+
+\subsubsection{Controller Design}
+
+We employ a PD+ (proportional-derivative plus feedforward) control architecture:
+\begin{equation}
+    \boldsymbol{\tau} = \boldsymbol{\tau}_{\text{gravity}} + \boldsymbol{\tau}_{\text{friction}} + \boldsymbol{\tau}_{\text{PD}}
+\end{equation}
+
+\paragraph{Gravity Compensation.} Setting $\dot{u}_1 = \dot{u}_2 = 0$ in Equations~\ref{eq:dynamics_u1}--\ref{eq:dynamics_u2} and solving yields:
+\begin{equation}
+    \tau_{\text{total},g} = mgR\sin\psi, \quad \tau_{\text{diff},g} = -\frac{2R}{L} m g m_1 \cos\psi
+\end{equation}
+
+\paragraph{Friction Compensation.} Coulomb friction is modeled as $F_{\text{friction}} = \mu F_n \tanh(u_1 / \epsilon)$, where $\tanh$ provides a smooth approximation avoiding discontinuities at zero velocity.
+
+\paragraph{PD Feedback.} Errors are computed in the body frame with along-track error $e_{\text{along}}$, cross-track error $e_{\text{cross}}$, and heading error $e_{\psi}$:
+\begin{equation}
+    \tau_{\text{total,PD}} = K_{p,1} e_{\text{along}} + K_{d,1} \dot{e}_{\text{along}}, \quad
+    \tau_{\text{diff,PD}} = K_{p,2} e_{\psi} + K_{d,2} \dot{e}_{\psi} + K_{\text{cross}} e_{\text{cross}}
+\end{equation}
+
+\subsubsection{Control Algorithm}
+
+Algorithm~\ref{alg:pdplus} summarizes the PD+ control computation executed at each timestep.
+
+\begin{algorithm}[h]
+\caption{PD+ Trajectory Tracking Controller}\label{alg:pdplus}
+\begin{algorithmic}[1]
+\Require Current state $\mathbf{x}$, reference state $\mathbf{x}_{\text{ref}}$
+\Ensure Wheel torques $\tau_L$, $\tau_R$
+\State $\tau_{\text{total},g} \gets mgR\sin\psi$; \quad $\tau_{\text{diff},g} \gets -\frac{2R}{L} m g m_1 \cos\psi$
+\State $\tau_{\text{total},f} \gets \mu F_n R \cdot \tanh(u_{1,\text{ref}} / \epsilon)$
+\State $e_{\text{along}} \gets (x_{\text{ref}} - x)\cos\psi + (y_{\text{ref}} - y)\sin\psi$
+\State $e_{\text{cross}} \gets -(x_{\text{ref}} - x)\sin\psi + (y_{\text{ref}} - y)\cos\psi$; \quad $e_{\psi} \gets \text{wrap}(\psi_{\text{ref}} - \psi)$
+\State $\tau_{\text{total,PD}} \gets K_{p,1} e_{\text{along}} + K_{d,1} (u_{1,\text{ref}} - u_1)$
+\State $\tau_{\text{diff,PD}} \gets K_{p,2} e_{\psi} + K_{d,2} (u_{2,\text{ref}} - u_2) + K_{\text{cross}} e_{\text{cross}}$
+\State $\tau_{\text{total}} \gets \tau_{\text{total},g} + \tau_{\text{total},f} + \tau_{\text{total,PD}}$; \quad $\tau_{\text{diff}} \gets \tau_{\text{diff},g} + \tau_{\text{diff,PD}}$
+\State \Return $\text{clip}((\tau_{\text{total}} \pm \tau_{\text{diff}})/2, \; \tau_{\min}, \tau_{\max})$
+\end{algorithmic}
+\end{algorithm}
+
+\subsubsection{Simulation Results}
+
+The controller was validated on boustrophedon cleaning trajectories spanning the full whiteboard (80$\times$120~cm). Fig.~\ref{fig:tracking_error} in Appendix~\ref{app:control_figures} shows tracking error remaining below 2~cm throughout, including during U-turn maneuvers. Fig.~\ref{fig:wheel_torques} shows commanded torques staying within motor limits ($\pm 0.35$~N$\cdot$m), with asymmetric commands demonstrating active gravity compensation.
+
+\subsubsection{Implementation Notes}
+
+Initial simulations with large timestep ($dt = 0.1$~s) produced unstable behavior; reducing to $dt = 0.01$~s provided stable performance. High derivative gains caused motor oscillations, so we reduced them and relied more on feedforward compensation for smoother torque profiles.
+
+\subsubsection{Limitations}
+
+The implementation assumes perfect state knowledge. In deployment, encoder slip and IMU drift may degrade performance. Parameter uncertainty in mass, center of mass location, and friction coefficients will affect feedforward accuracy, though the feedforward-dominant architecture provides robustness to moderate errors.
+
+% ============================================
+% ADD TO APPENDIX SECTION OF MAIN DOCUMENT:
+% ============================================
+% \appendix
+% \section{Trajectory Control Figures}\label{app:control_figures}
+%
+% \begin{figure}[h]
+%     \centering
+%     \includegraphics[width=0.8\columnwidth]{figures/cleaning_tracking_error.png}
+%     \caption{Position tracking error during cleaning trajectory remains below 2~cm.}
+%     \label{fig:tracking_error}
+% \end{figure}
+%
+% \begin{figure}[h]
+%     \centering
+%     \includegraphics[width=0.8\columnwidth]{figures/cleaning_wheel_torques.png}
+%     \caption{Wheel torque commands show asymmetric gravity compensation within motor limits.}
+%     \label{fig:wheel_torques}
+% \end{figure}

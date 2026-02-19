@@ -1,0 +1,404 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+% The preceding line is only needed to identify funding in the first footnote. If that is unneeded, please comment it out.
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\begin{document}
+
+\title{Dynamics and Control of a Differential Drive Robot on a Vertical Magnetic Surface with Gravitational Effects\\}
+
+\author{\IEEEauthorblockN{Cornelius Gruss}
+\IEEEauthorblockA{\textit{Robotics and Autonomous Systems} \\
+\textit{Boston University}\\
+Boston, MA \\
+cgruss@bu.edu}
+}
+
+\maketitle
+
+\begin{abstract}
+This paper presents the dynamics modeling and control of a differential drive robot operating on a vertical magnetic whiteboard. We derive the complete equations of motion using Lagrangian mechanics with nonholonomic constraints, accounting for gravitational effects that vary with robot orientation. A computed torque control strategy is developed to achieve trajectory tracking despite persistent gravitational disturbances. Simulation results validate the dynamics through energy conservation analysis and demonstrate tracking errors below 5~cm on challenging trajectories.
+\end{abstract}
+
+
+\section{Introduction}
+Differential drive robots are widely used due to their simplicity and maneuverability. While dynamics on horizontal surfaces are well-established, vertical operation introduces gravitational effects that fundamentally alter system behavior. This work addresses complete dynamics modeling and control of a differential drive robot on a vertical magnetic whiteboard, motivated by a whiteboard-cleaning robot that uses magnetic adhesion and an onboard eraser. We derive equations of motion using Lagrangian mechanics with nonholonomic constraints \cite{course}, expressed in pseudo-velocity coordinates. The model includes gravitational forces, the nonholonomic rolling constraint, and dissipative friction from the eraser contact. The controller explicitly compensates for gravitational and velocity-dependent terms. Simulation results validate the dynamics through energy conservation and demonstrate tracking errors below 5~cm on a figure-8 trajectory.
+
+\section{Problem Setup}
+
+\subsection{Physical Configuration}
+
+We model the robot as a single rigid body with:
+\begin{itemize}
+    \item Mass $m$
+    \item Moment of inertia $I$ about the axis $\mathbf{e}_3$ (perpendicular to board)
+    \item Two independently driven wheels with radius $R$ separated by track width $L$
+    \item Wheels are modeled as massless (negligible rotational inertia)
+    \item Center of mass located at point $C$
+    \item Wheel axle center located at point $Q$
+\end{itemize}
+
+The robot operates on a vertical surface subject to:
+\begin{itemize}
+    \item Gravitational force: $\mathbf{F}_g = -mg\hat{\mathbf{E}}_2$
+    \item Magnetic adhesion force $F_{mag}$ (normal to board surface)
+    \item Eraser friction force (dissipative, opposes motion)
+    \item Nonholonomic constraint from rolling without slipping
+\end{itemize}
+
+\subsection{Coordinate Systems}
+
+\textbf{Inertial Frame (Fixed to Whiteboard):}
+\begin{align}
+    \mathbf{E}_1 &: \text{horizontal direction (rightward)} \\
+    \mathbf{E}_2 &: \text{vertical direction (upward)} \\
+    \mathbf{E}_3 &: \text{perpendicular out from board}
+\end{align}
+
+\textbf{Body-Fixed Frame (Attached to Robot):}
+\begin{align}
+    \mathbf{e}_1 &: \text{robot forward direction} \\
+    \mathbf{e}_2 &: \text{robot left direction} \\
+    \mathbf{e}_3 &= \mathbf{E}_3: \text{perpendicular out from robot}
+\end{align}
+
+The body frame is related to the inertial frame by rotation angle $\psi$ (heading) about $\mathbf{E}_3$:
+\begin{equation}
+    \mathbf{e}_1 = \cos\psi \, \mathbf{E}_1 + \sin\psi \, \mathbf{E}_2
+\end{equation}
+\begin{equation}
+    \mathbf{e}_2 = -\sin\psi \, \mathbf{E}_1 + \cos\psi \, \mathbf{E}_2
+\end{equation}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.85\columnwidth]{figures/figure1_problem_setup.png}
+    \caption{Problem setup}
+    \label{fig:setup}
+\end{figure}
+
+\subsection{Generalized Coordinates}
+
+We track the position of the center of mass, point $C$:
+\begin{equation}
+    \mathbf{q} = [x, \, y, \, \psi]^T
+\end{equation}
+where $(x, y)$ is the position of point $C$ in the inertial frame and $\psi$ is the heading angle.
+
+\section{Kinematics and Constraints}
+
+\subsection{Reference Point Geometry}
+
+The nonholonomic constraint (rolling without slipping) applies at the wheel axle center, point $Q$. Since we track the center of mass $C$ in our generalized coordinates, we must relate these two points.
+
+Define the position vector from $C$ to $Q$ in body-fixed coordinates:
+\begin{equation}
+    \mathbf{r}^Q = m_1 \mathbf{e}_1 + m_2 \mathbf{e}_2
+\end{equation}
+
+where $m_1$ and $m_2$ represent the longitudinal and lateral offsets, respectively, from the COM to the wheel axle center.
+
+Expressing $\mathbf{r}^Q$ in the inertial frame:
+\begin{equation}
+    \mathbf{r}^Q = m_1(\cos\psi \, \mathbf{E}_1 + \sin\psi \, \mathbf{E}_2) + m_2(-\sin\psi \, \mathbf{E}_1 + \cos\psi \, \mathbf{E}_2)
+\end{equation}
+
+The position of point $Q$ in the inertial frame is:
+\begin{equation}
+    \mathbf{r}_Q = \mathbf{r}_C + \mathbf{r}^Q = \begin{bmatrix} x + m_1\cos\psi - m_2\sin\psi \\ y + m_1\sin\psi + m_2\cos\psi \end{bmatrix}
+\end{equation}  
+
+\subsection{Velocity of Wheel Axle}
+
+To apply the constraint at point $Q$, we need its velocity. Using the formula for the velocity of a material point on a rigid body:
+\begin{equation}
+    \mathbf{v}_Q = \mathbf{v}_C + \boldsymbol{\omega} \times \mathbf{r}^Q
+\end{equation}
+where $\mathbf{v}_C = [\dot{x}, \, \dot{y}]^T$ is the velocity of the COM and $\boldsymbol{\omega} = \dot{\psi}\mathbf{E}_3 = \dot{\psi}\mathbf{e}_3$ is the angular velocity.
+
+Computing the cross product with both offsets included:
+\begin{align}
+    \boldsymbol{\omega} \times \mathbf{r}^Q &= \dot{\psi}\mathbf{e}_3 \times (m_1 \mathbf{e}_1 + m_2 \mathbf{e}_2) \\
+    &= m_1 \dot{\psi} (\mathbf{e}_3 \times \mathbf{e}_1) + m_2 \dot{\psi} (\mathbf{e}_3 \times \mathbf{e}_2) \\
+    &= m_1\dot{\psi}\mathbf{e}_2 - m_2\dot{\psi}\mathbf{e}_1
+\end{align}
+
+Therefore, the velocity of $Q$ expressed in the inertial frame is:
+\begin{equation}
+    \mathbf{v}_Q = \mathbf{v}_C + m_1\dot{\psi}\mathbf{e}_2 - m_2\dot{\psi}\mathbf{e}_1
+\end{equation}
+
+Substituting the expressions for $\mathbf{e}_1$ and $\mathbf{e}_2$:
+\begin{equation}
+    \mathbf{v}_Q = \begin{bmatrix} \dot{x} - m_1\dot{\psi}\sin\psi - m_2\dot{\psi}\cos\psi \\ \dot{y} + m_1\dot{\psi}\cos\psi - m_2\dot{\psi}\sin\psi \end{bmatrix}
+\end{equation}
+
+\subsection{Nonholonomic Constraint}
+
+The rolling without slipping constraint requires that point $Q$ (the wheel axle center) has zero velocity component perpendicular to the robot's heading direction:
+\begin{equation}
+    \psi(\mathbf{q}, \dot{\mathbf{q}}) = \mathbf{v}_Q \cdot \mathbf{e}_2 = 0
+\end{equation}
+
+Substituting the derived expression for $\mathbf{v}_Q$:
+\begin{equation}
+    (\mathbf{v}_C + m_1\dot{\psi}\mathbf{e}_2 - m_2\dot{\psi}\mathbf{e}_1) \cdot \mathbf{e}_2 = 0
+\end{equation}
+
+Distributing the dot product:
+\begin{equation}
+    \mathbf{v}_C \cdot \mathbf{e}_2 + m_1\dot{\psi}(\mathbf{e}_2 \cdot \mathbf{e}_2) - m_2\dot{\psi}(\mathbf{e}_1 \cdot \mathbf{e}_2) = 0
+\end{equation}
+
+Since $\mathbf{e}_2$ is a unit vector ($\mathbf{e}_2 \cdot \mathbf{e}_2 = 1$) and orthogonal to the heading ($\mathbf{e}_1 \cdot \mathbf{e}_2 = 0$), the term containing $m_2$ vanishes naturally:
+\begin{equation}
+    \mathbf{v}_C \cdot \mathbf{e}_2 + m_1\dot{\psi} = 0
+\end{equation}
+
+Expanding $\mathbf{v}_C \cdot \mathbf{e}_2$ in inertial coordinates:
+\begin{equation}
+    -\dot{x}\sin\psi + \dot{y}\cos\psi + m_1\dot{\psi} = 0
+\end{equation}
+
+\subsection{Pfaffian Form}
+
+The constraint is expressed in Pfaffian form:
+\begin{equation}
+    \mathbf{A}^T(\mathbf{q})\dot{\mathbf{q}} = 0
+\end{equation}
+where:
+\begin{equation}
+    \mathbf{A}^T = [-\sin\psi, \, \cos\psi, \, m_1]
+\end{equation}
+
+or equivalently:
+\begin{equation}
+    \mathbf{A} = \begin{bmatrix} -\sin\psi \\ \cos\psi \\ m_1 \end{bmatrix}
+\end{equation}
+
+The term $m_1$ appears in the constraint because we track the center of mass $C$ in our generalized coordinates, but the physical constraint applies at the wheel axle center $Q$.
+
+\section{Admissible Velocities and Pseudo-Velocities}
+
+\subsection{Motivation for Pseudo-Velocities}
+
+The nonholonomic constraint $\mathbf{A}^T\dot{\mathbf{q}} = 0$ restricts the allowable velocities. Since we have 3 generalized coordinates and 1 constraint equation, only 2 velocities are independent. We introduce pseudo-velocities $\mathbf{u} = [u_1, \, u_2]^T$ to parameterize the admissible velocity space.
+
+\subsection{The G(q) Matrix}
+
+We express the generalized velocities in terms of pseudo-velocities:
+\begin{equation}
+    \dot{\mathbf{q}} = \mathbf{G}(\mathbf{q})\mathbf{u}
+\end{equation}
+
+The matrix $\mathbf{G}(\mathbf{q})$ must satisfy the constraint automatically:
+\begin{equation}
+    \mathbf{A}^T\mathbf{G} = 0
+\end{equation}
+
+This means the columns of $\mathbf{G}$ lie in the null space of $\mathbf{A}^T$.
+
+\subsection{Construction of G(q)}
+
+We construct $\mathbf{G}$ by finding two vectors perpendicular to $\mathbf{A}$:
+
+\textbf{First column:} Aligned with the robot's forward direction
+\begin{equation}
+    \mathbf{g}_1 = \begin{bmatrix} \cos\psi \\ \sin\psi \\ 0 \end{bmatrix}
+\end{equation}
+
+Verification: 
+\begin{equation}
+    \mathbf{A}^T\mathbf{g}_1 = -\sin\psi \cos\psi + \cos\psi \sin\psi + m_1(0) = 0 \quad \checkmark
+\end{equation}
+
+\textbf{Second column:} Provides rotation contribution
+\begin{equation}
+    \mathbf{g}_2 = \begin{bmatrix} m_1\sin\psi \\ -m_1\cos\psi \\ 1 \end{bmatrix}
+\end{equation}
+
+Verification:
+\begin{align}
+    \mathbf{A}^T\mathbf{g}_2 &= -\sin\psi(m_1\sin\psi) + \cos\psi(-m_1\cos\psi) + m_1(1) \\
+    &= -m_1\sin^2\psi - m_1\cos^2\psi + m_1 \\
+    &= -m_1(\sin^2\psi + \cos^2\psi) + m_1 \\
+    &= -m_1 + m_1 = 0 \quad \checkmark
+\end{align}
+
+Therefore:
+\begin{equation}
+    \mathbf{G}(\mathbf{q}) = \begin{bmatrix} 
+        \cos\psi & m_1\sin\psi \\
+        \sin\psi & -m_1\cos\psi \\
+        0 & 1
+    \end{bmatrix}
+\end{equation}
+
+\section{Energy Formulation}
+
+\subsection{Kinetic Energy}
+
+The kinetic energy consists of translational and rotational components:
+\begin{equation}
+    T = T_{trans} + T_{rot}
+\end{equation}
+
+The translational kinetic energy of the center of mass:
+\begin{equation}
+    T_{trans} = \frac{1}{2}m\|\mathbf{v}_C\|^2 = \frac{1}{2}m(\dot{x}^2 + \dot{y}^2)
+\end{equation}
+
+The rotational kinetic energy:
+\begin{equation}
+    T_{rot} = \frac{1}{2}I\dot{\psi}^2
+\end{equation}
+
+Total kinetic energy:
+\begin{equation}
+    T = \frac{1}{2}m(\dot{x}^2 + \dot{y}^2) + \frac{1}{2}I\dot{\psi}^2
+\end{equation}
+
+\subsection{Potential Energy}
+
+The robot operates on a vertical whiteboard subject to gravity. Taking the reference height at $y = 0$:
+\begin{equation}
+    U = U_{gravity} = mgy
+\end{equation}
+
+\subsection{Lagrangian}
+
+The Lagrangian is:
+\begin{equation}
+    L = T - U = \frac{1}{2}m(\dot{x}^2 + \dot{y}^2) + \frac{1}{2}I\dot{\psi}^2 - mgy
+\end{equation}
+
+\section{Equations of Motion}
+
+\subsection{Adjusted Mass Matrix}
+
+The adjusted mass matrix in pseudo-velocity coordinates is:
+\begin{equation}
+    M(\mathbf{q}) = G^T(\mathbf{q}) B(\mathbf{q}) G(\mathbf{q}) = \begin{bmatrix}
+        m & 0 \\
+        0 & mm_1^2 + I
+    \end{bmatrix}
+\end{equation}
+
+Note that $M$ is diagonal and constant (does not depend on $\psi$), which simplifies the computation.
+
+\subsection{Velocity-Dependent and Conservative Terms}
+
+The adjusted Coriolis and gravitational terms are:
+\begin{equation}
+    \mathbf{m}(\mathbf{q}, \mathbf{u}) = G^T B \dot{G} \mathbf{u} + G^T \mathbf{n}
+\end{equation}
+where $\mathbf{n} = \nabla_{\mathbf{q}} U = [0, \, mg, \, 0]^T$ is the gradient of potential energy.
+
+Computing these terms yields:
+\begin{equation}
+    \mathbf{m}(\mathbf{q}, \mathbf{u}) = \begin{bmatrix}
+        mm_1 u_2^2 + mg\sin\psi \\
+        -mm_1 u_1 u_2 - mgm_1\cos\psi
+    \end{bmatrix}
+\end{equation}
+
+The first row includes the gravitational component opposing the forward motion (requiring a positive entry in $\mathbf{m}$ to be subtracted later). The second row includes the gravitational torque term.
+
+\subsection{Generalized Forces}
+
+The external forces include motor torques and friction. The motor torques $\tau_L$ and $\tau_R$ (left and right wheels) and friction force with damping coefficient $c_d$ give:
+\begin{equation}
+    \mathbf{Q} = \begin{bmatrix} 
+        \frac{(\tau_L + \tau_R)}{R}\cos\psi - c_d(\dot{x} - m_1\dot{\psi}\sin\psi) \\ 
+        \frac{(\tau_L + \tau_R)}{R}\sin\psi - c_d(\dot{y} + m_1\dot{\psi}\cos\psi) \\ 
+        \frac{(\tau_R - \tau_L)L}{2R}
+    \end{bmatrix}
+\end{equation}
+
+where $R$ is the wheel radius and $L$ is the track width.
+
+Transforming to pseudo-velocity space:
+\begin{equation}
+    G^T\mathbf{Q} = \begin{bmatrix}
+        \frac{\tau_L + \tau_R}{R} - c_d u_1 \\
+        \frac{(\tau_R - \tau_L)L}{2R}
+    \end{bmatrix}
+\end{equation}
+
+The first component represents total forward thrust minus friction damping. The second component is the differential thrust creating rotation.
+
+\subsection{Complete System Dynamics}
+
+The equations of motion for the constrained system are:
+\begin{equation}
+    \dot{\mathbf{u}} = M^{-1}(\mathbf{q})\left[G^T(\mathbf{q})\mathbf{Q} - \mathbf{m}(\mathbf{q}, \mathbf{u})\right]
+\end{equation}
+
+combined with the kinematic equations:
+\begin{equation}
+    \dot{\mathbf{q}} = G(\mathbf{q})\mathbf{u}
+\end{equation}
+
+Explicitly, the five coupled ordinary differential equations are:
+\begin{align}
+    \dot{u}_1 &= \frac{1}{m}\left[\frac{\tau_L + \tau_R}{R} - c_d u_1 - mm_1 u_2^2 - mg\sin\psi\right] \\
+    \dot{u}_2 &= \frac{1}{mm_1^2 + I}\left[\frac{(\tau_R - \tau_L)L}{2R} + mm_1 u_1 u_2 + mgm_1\cos\psi\right] \\
+    \dot{x} &= \cos\psi \, u_1 + m_1\sin\psi \, u_2 \\
+    \dot{y} &= \sin\psi \, u_1 - m_1\cos\psi \, u_2 \\
+    \dot{\psi} &= u_2
+\end{align}
+
+The state vector is $\mathbf{x} = [x, \, y, \, \psi, \, u_1, \, u_2]^T$ with control inputs $[\tau_L, \, \tau_R]^T$.
+
+These equations fully characterize the dynamics of the differential drive robot operating on a vertical magnetic whiteboard, accounting for gravitational effects, nonholonomic constraints, motor actuation, and friction.
+
+\section{Trajectory Tracking Control}
+
+The vertical operating environment presents a persistent gravitational disturbance that a naive PD controller cannot reject without steady-state error. We employ a PD+ control strategy that cancels the gravitational and velocity-dependent terms using the derived dynamics model.
+
+Following the approach from \cite{course}, the control law in pseudo-velocity space is:
+\begin{equation}
+    \mathbf{f} = M(\mathbf{u}_{ref} - \mathbf{u})K_v + M\dot{\mathbf{u}}_{ref} + \mathbf{m}(\mathbf{q}, \mathbf{u})
+\end{equation}
+where $K_v$ is a diagonal gain matrix providing velocity feedback, and the $\mathbf{m}(\mathbf{q}, \mathbf{u})$ term cancels the gravitational and Coriolis effects. The physical motor torques are recovered by inverting $\mathbf{f} = G^T\mathbf{Q}$ from Section VI.
+
+
+\section{Simulation Results}
+
+\subsection{Dynamics Validation}
+
+The derived equations of motion were validated using energy conservation. During controlled trajectory tracking, the mechanical energy $E_{mech} = T + U$ oscillates as the robot gains and loses altitude. However, the total system energy $E_{sys}$, which accounts for control work input and frictional dissipation, must remain constant. Fig.~\ref{fig:energy} confirms this: the total system energy stays flat while mechanical energy varies by $\pm 7.5$~J, validating the dynamics implementation.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/figure2_energy_conservation.png}
+    \caption{Energy conservation validation. Mechanical energy (blue) oscillates with altitude changes. Total system energy accounting for control work (black) remains constant, confirming correct dynamics.}
+    \label{fig:energy}
+\end{figure}
+
+\subsection{Trajectory Tracking Performance}
+
+The controller was tested on a figure-8 trajectory spanning $\pm 1.4$~m vertically, exercising upward motion against gravity, downward motion with gravity, and turning in both directions. Fig.~\ref{fig:control} shows the results: position tracking error remains below 5~cm throughout the maneuver (top), and wheel torque commands stay well within the $\pm 0.35$~N$\cdot$m saturation limits (bottom), confirming trajectory feasibility.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/figure4_control_performance.png}
+    \caption{Control performance on figure-8 trajectory. Top: position tracking error remains below the 5~cm target. Bottom: wheel torque commands $\tau_L$ and $\tau_R$ stay within saturation limits.}
+    \label{fig:control}
+\end{figure}
+
+\section{Conclusion}
+
+This work derived the complete equations of motion for a differential drive robot on a vertical surface using Lagrangian mechanics with nonholonomic constraints. The key contribution is incorporating gravitational effects that vary with robot orientation, distinguishing this from standard horizontal differential drive models. Tracking error arises from finite controller gains and the nonholonomic constraint, which prevents direct lateral correction. Future work includes hardware validation on the physical whiteboard-cleaning robot.
+
+\begin{thebibliography}{1}
+\bibitem{course} A. Sabelhaus, ``ME 500: Dynamics Modeling,'' Lecture Notes, Boston University, Fall 2025.
+\end{thebibliography}
+
+\end{document}
